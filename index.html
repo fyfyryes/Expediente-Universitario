@@ -1,0 +1,1443 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Expediente Uni · Notas sobre 10</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['-apple-system', 'BlinkMacSystemFont', 'Inter', 'sans-serif'],
+          },
+          colors: {
+            ios: {
+              bg: '#F2F2F7',
+              card: '#FFFFFF',
+              blue: '#007AFF',
+              green: '#34C759',
+              red: '#FF3B30',
+              orange: '#FF9500',
+              gray: '#8E8E93',
+              lightGray: '#E5E5EA',
+              separator: '#C6C6C8',
+            }
+          },
+          boxShadow: {
+            'ios': '0 2px 12px rgba(0, 0, 0, 0.04)',
+            'ios-lg': '0 8px 30px rgba(0, 0, 0, 0.08)',
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Ajustes nativos estilo iOS */
+    * {
+      -webkit-tap-highlight-color: transparent;
+    }
+    body {
+      background-color: #F2F2F7;
+      color: #000000;
+      font-family: -apple-system, BlinkMacSystemFont, 'Inter', sans-serif;
+      overscroll-behavior-y: none;
+    }
+    /* Desenfoque estilo Apple Navigation Bar */
+    .ios-blur {
+      background-color: rgba(242, 242, 247, 0.82);
+      backdrop-filter: blur(20px);
+      -webkit-backdrop-filter: blur(20px);
+    }
+    .ios-modal-blur {
+      background-color: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+    }
+    /* Animación suave para bottom-sheets estilo iOS */
+    @keyframes slideUp {
+      from { transform: translateY(100%); opacity: 0.5; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+    .animate-slide-up {
+      animation: slideUp 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    /* Ocultar flechas en inputs numéricos en móvil */
+    input[type=number]::-webkit-inner-spin-button,
+    input[type=number]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type=number] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-blue-500 selection:text-white pb-24">
+
+  <!-- Barra superior fija estilo iOS -->
+  <header class="sticky top-0 z-30 ios-blur border-b border-black/5 px-4 pt-3 pb-2.5 transition-all">
+    <div class="max-w-2xl mx-auto flex items-center justify-between">
+      <div id="header-left" class="flex items-center gap-1 min-w-[80px]">
+        <!-- Botón volver dinámico cuando estamos dentro de una asignatura -->
+      </div>
+      <div id="header-center" class="text-center flex-1 truncate px-2">
+        <span class="text-[17px] font-semibold tracking-tight text-black" id="nav-title">Expediente</span>
+      </div>
+      <div id="header-right" class="flex items-center justify-end gap-2 min-w-[80px]">
+        <!-- Botones discretos de respaldo JSON -->
+        <button onclick="openBackupModal()" title="Copia de seguridad JSON" class="p-2 rounded-full text-[#007AFF] active:bg-black/5 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+          </svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Contenedor principal -->
+  <main id="app-container" class="max-w-2xl mx-auto px-4 pt-3 space-y-5">
+    <!-- Renderizado dinámico mediante JS -->
+  </main>
+
+  <!-- Toast / Notificación flotante estilo iOS Dynamic Island -->
+  <div id="ios-toast" class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 pointer-events-none opacity-0 transition-all duration-300 transform translate-y-4">
+    <div class="bg-neutral-900/95 text-white text-sm font-medium px-4 py-2.5 rounded-full shadow-ios-lg flex items-center gap-2 backdrop-blur-md">
+      <span id="toast-icon">✓</span>
+      <span id="toast-msg">Guardado</span>
+    </div>
+  </div>
+
+  <!-- Contenedor de Modales (Bottom Sheets estilo iOS) -->
+  <div id="modal-backdrop" class="fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px] hidden items-end sm:items-center justify-center p-0 sm:p-4 transition-opacity" onclick="closeModalOnBackdrop(event)">
+    <div id="modal-content" class="w-full max-w-lg ios-modal-blur rounded-t-[24px] sm:rounded-[24px] shadow-2xl overflow-hidden animate-slide-up max-h-[90vh] flex flex-col">
+      <!-- Contenido dinámico del modal -->
+    </div>
+  </div>
+
+  <!-- Input oculto para importar JSON -->
+  <input type="file" id="json-file-input" accept=".json,application/json" class="hidden" onchange="handleImportFile(event)" />
+
+  <script>
+    // =========================================================================
+    // 1. ESTADO GLOBAL Y PERSISTENCIA (localStorage)
+    // =========================================================================
+    const STORAGE_KEY = 'uni_expediente_ios_v1';
+
+    let state = {
+      subjects: [],
+      activeSubjectId: null, // null = vista de Expediente; string = vista de Asignatura
+    };
+
+    // Cargar datos desde localStorage o inicializar con ejemplo didáctico la primera vez
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.subjects)) {
+            state.subjects = parsed.subjects;
+            return;
+          }
+        }
+        // Datos iniciales de demostración para que el usuario vea el potencial al abrir
+        state.subjects = [
+          {
+            id: generateId(),
+            name: 'Cálculo Infinitesimal',
+            ects: 6,
+            blocks: [
+              {
+                id: generateId(),
+                name: 'Teoría y Exámenes',
+                weight: 70,
+                minGrade: 4.5,
+                equalWeights: false,
+                exams: [
+                  { id: generateId(), name: 'Parcial 1', weight: 40, grade: 5.8, minGrade: 4.0 },
+                  { id: generateId(), name: 'Examen Final', weight: 60, grade: null, minGrade: 4.5 }
+                ]
+              },
+              {
+                id: generateId(),
+                name: 'Prácticas de Laboratorio',
+                weight: 30,
+                minGrade: 5.0,
+                equalWeights: true,
+                exams: [
+                  { id: generateId(), name: 'Práctica 1', weight: 50, grade: 7.5, minGrade: null },
+                  { id: generateId(), name: 'Práctica 2', weight: 50, grade: 8.2, minGrade: null }
+                ]
+              }
+            ]
+          },
+          {
+            id: generateId(),
+            name: 'Programación Avanzada',
+            ects: 6,
+            blocks: [
+              {
+                id: generateId(),
+                name: 'Examen Teórico',
+                weight: 50,
+                minGrade: 5.0,
+                equalWeights: true,
+                exams: [
+                  { id: generateId(), name: 'Prueba Final', weight: 100, grade: 4.2, minGrade: 5.0 }
+                ]
+              },
+              {
+                id: generateId(),
+                name: 'Proyecto Software',
+                weight: 50,
+                minGrade: 5.0,
+                equalWeights: true,
+                exams: [
+                  { id: generateId(), name: 'Entrega Final', weight: 100, grade: 9.0, minGrade: null }
+                ]
+              }
+            ]
+          }
+        ];
+        saveState();
+      } catch (e) {
+        console.error('Error cargando localStorage:', e);
+        state.subjects = [];
+      }
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({ subjects: state.subjects }));
+      } catch (e) {
+        showToast('Error al guardar en memoria', '⚠️');
+      }
+    }
+
+    function generateId() {
+      return 'id_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
+    }
+
+    // Formatear números con coma decimal estilo español (ej: 7,45)
+    function fmt(num, decimals = 2) {
+      if (num === null || num === undefined || isNaN(num)) return '—';
+      return Number(num).toFixed(decimals).replace('.', ',');
+    }
+
+    // Parsear coma o punto decimal introducido por el usuario
+    function parseDecimal(val) {
+      if (val === '' || val === null || val === undefined) return null;
+      const cleaned = String(val).replace(',', '.').trim();
+      const num = parseFloat(cleaned);
+      return isNaN(num) ? null : num;
+    }
+
+    function showToast(msg, icon = '✓') {
+      const toast = document.getElementById('ios-toast');
+      document.getElementById('toast-msg').textContent = msg;
+      document.getElementById('toast-icon').textContent = icon;
+      toast.classList.remove('opacity-0', 'translate-y-4');
+      toast.classList.add('opacity-100', 'translate-y-0');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => {
+        toast.classList.add('opacity-0', 'translate-y-4');
+        toast.classList.remove('opacity-100', 'translate-y-0');
+      }, 2400);
+    }
+
+    // =========================================================================
+    // 2. MOTOR DE CÁLCULO INTELIGENTE Y NOTAS MÍNIMAS
+    // =========================================================================
+
+    /**
+     * Calcula los pesos efectivos (0..1) de cada examen dentro de un bloque.
+     * Soporta reparto equitativo automático o pesos manuales normalizados.
+     */
+    function getEffectiveExamWeights(block) {
+      const count = block.exams.length;
+      if (count === 0) return [];
+      if (block.equalWeights) {
+        return block.exams.map(() => 100 / count);
+      }
+      return block.exams.map(e => Number(e.weight) || 0);
+    }
+
+    /**
+     * Evalúa una asignatura completa:
+     * - Media actual de cada bloque (sobre los exámenes ya calificados y sobre el total del bloque)
+     * - Detección de incumplimiento de mínimos en exámenes o bloques ya calificados
+     * - Nota final ponderada de la asignatura
+     * - Cálculo exacto de nota necesaria para cada examen pendiente (el requisito más exigente entre:
+     *   1) Mínimo del propio examen
+     *   2) Alcanzar el mínimo del bloque
+     *   3) Alcanzar el 5,0 final de la asignatura)
+     */
+    function evaluateSubject(subject) {
+      let totalBlockWeight = 0;
+      let weightedGradeSum = 0;       // Suma de (nota_bloque * peso_bloque / 100) tomando 0 para pendientes
+      let evaluatedBlockWeight = 0;   // Peso de bloques con alguna nota evaluada
+      let evaluatedWeightedSum = 0;   // Media actual considerando solo lo evaluado
+      let hasAnyGrade = false;
+      let hasPendingExams = false;
+      let failedMinimumReasons = [];
+
+      const blockResults = subject.blocks.map(block => {
+        const bWeight = Number(block.weight) || 0;
+        totalBlockWeight += bWeight;
+
+        const examWeights = getEffectiveExamWeights(block);
+        let totalExamWeightInBlock = 0;
+        let gradedExamWeightInBlock = 0;
+        let gradedWeightedPoints = 0; // sum(grade * examWeight)
+        let blockHasPending = false;
+        let blockFailedMinReasons = [];
+
+        block.exams.forEach((exam, idx) => {
+          const eWeight = examWeights[idx];
+          totalExamWeightInBlock += eWeight;
+
+          if (exam.grade !== null && exam.grade !== undefined && !isNaN(exam.grade)) {
+            hasAnyGrade = true;
+            gradedExamWeightInBlock += eWeight;
+            gradedWeightedPoints += exam.grade * eWeight;
+
+            // Verificar mínimo individual del examen
+            if (exam.minGrade !== null && exam.minGrade !== undefined && exam.grade < exam.minGrade) {
+              const reason = `${exam.name}: ${fmt(exam.grade, 1)} < mín. ${fmt(exam.minGrade, 1)}`;
+              blockFailedMinReasons.push(reason);
+              failedMinimumReasons.push(reason);
+            }
+          } else {
+            hasPendingExams = true;
+            blockHasPending = true;
+          }
+        });
+
+        // Media actual del bloque sobre lo ya evaluado (escala 0-10)
+        const currentBlockAvg = gradedExamWeightInBlock > 0
+          ? (gradedWeightedPoints / gradedExamWeightInBlock)
+          : null;
+
+        // Contribución acumulada sobre el 100% del bloque (pendientes cuentan como 0)
+        const accumulatedBlockGrade = totalExamWeightInBlock > 0
+          ? (gradedWeightedPoints / totalExamWeightInBlock)
+          : 0;
+
+        // Verificar mínimo obligatorio del bloque:
+        // Se comprueba si el bloque ya está cerrado (sin pendientes) y no llega al mínimo,
+        // O si incluso sacando un 10 en lo que queda ya es matemáticamente imposible llegar al mínimo del bloque.
+        let blockMinFailed = false;
+        if (block.minGrade !== null && block.minGrade !== undefined && block.exams.length > 0 && totalExamWeightInBlock > 0) {
+          const remainingExamWeight = totalExamWeightInBlock - gradedExamWeightInBlock;
+          const maxPossibleBlockGrade = (gradedWeightedPoints + remainingExamWeight * 10) / totalExamWeightInBlock;
+
+          if (!blockHasPending && currentBlockAvg !== null && currentBlockAvg < block.minGrade - 0.0001) {
+            blockMinFailed = true;
+            const reason = `No llega al mínimo de bloque (${block.name}): ${fmt(block.minGrade, 1)}`;
+            blockFailedMinReasons.push(reason);
+            failedMinimumReasons.push(reason);
+          } else if (blockHasPending && maxPossibleBlockGrade < block.minGrade - 0.0001) {
+            blockMinFailed = true;
+            const reason = `Imposible alcanzar mínimo de bloque (${block.name}): ${fmt(block.minGrade, 1)}`;
+            blockFailedMinReasons.push(reason);
+            failedMinimumReasons.push(reason);
+          }
+        }
+
+        weightedGradeSum += accumulatedBlockGrade * (bWeight / 100);
+
+        if (currentBlockAvg !== null) {
+          evaluatedBlockWeight += bWeight;
+          evaluatedWeightedSum += currentBlockAvg * bWeight;
+        }
+
+        return {
+          block,
+          bWeight,
+          examWeights,
+          totalExamWeightInBlock,
+          gradedExamWeightInBlock,
+          gradedWeightedPoints,
+          currentBlockAvg,
+          accumulatedBlockGrade,
+          blockHasPending,
+          blockMinFailed,
+          blockFailedMinReasons
+        };
+      });
+
+      // Nota final actual (considerando pendientes como 0, lo que llevas acumulado sobre 10)
+      const accumulatedSubjectGrade = weightedGradeSum;
+      // Nota media provisional sobre lo que ya has hecho
+      const provisionalAvg = evaluatedBlockWeight > 0 ? (evaluatedWeightedSum / evaluatedBlockWeight) : null;
+
+      // Ahora calculamos, para CADA examen pendiente, qué nota exacta se necesita sacar
+      // asumiendo el escenario estándar de cálculo de nota objetivo:
+      // Si hay varios pendientes, calculamos qué nota uniforme 'x' se necesitaría en los pendientes
+      // para cumplir cada condición, evaluando individualmente cada examen pendiente.
+      const pendingRequirements = {}; // examId -> { needed, reason, impossible, details }
+
+      // Puntos totales ponderados sobre 10000 (bWeight% * eWeight%) que faltan para llegar a 5.0 en la asignatura
+      // Nota asignatura = sum_blocks( (bWeight/100) * (sum_exams(grade * eWeight) / totalExamWeightInBlock) )
+      let currentSubjectContribution = 0;
+      let totalPendingSubjectFactor = 0; // suma de (bWeight/100) * (eWeight / totalExamWeightInBlock) para exámenes pendientes
+
+      blockResults.forEach(br => {
+        if (br.totalExamWeightInBlock <= 0) return;
+        const factorBlock = (br.bWeight / 100) / br.totalExamWeightInBlock;
+        br.block.exams.forEach((exam, idx) => {
+          const eWeight = br.examWeights[idx];
+          if (exam.grade !== null && exam.grade !== undefined && !isNaN(exam.grade)) {
+            currentSubjectContribution += exam.grade * eWeight * factorBlock;
+          } else {
+            totalPendingSubjectFactor += eWeight * factorBlock;
+          }
+        });
+      });
+
+      blockResults.forEach(br => {
+        const remainingBlockWeight = br.totalExamWeightInBlock - br.gradedExamWeightInBlock;
+
+        br.block.exams.forEach((exam, idx) => {
+          if (exam.grade === null || exam.grade === undefined || isNaN(exam.grade)) {
+            // Criterio 1: Nota mínima obligatoria del propio examen
+            const reqExamMin = (exam.minGrade !== null && exam.minGrade !== undefined) ? Number(exam.minGrade) : 0;
+
+            // Criterio 2: Nota necesaria para alcanzar la nota mínima obligatoria del bloque
+            let reqBlockMin = 0;
+            if (br.block.minGrade !== null && br.block.minGrade !== undefined && remainingBlockWeight > 0) {
+              // (gradedWeightedPoints + x * remainingBlockWeight) / totalExamWeightInBlock >= block.minGrade
+              const targetPoints = Number(br.block.minGrade) * br.totalExamWeightInBlock;
+              reqBlockMin = (targetPoints - br.gradedWeightedPoints) / remainingBlockWeight;
+            }
+
+            // Criterio 3: Nota necesaria para aprobar la asignatura con un 5,0 final
+            let reqSubjectPass = 0;
+            if (totalPendingSubjectFactor > 0) {
+              // currentSubjectContribution + x * totalPendingSubjectFactor >= 5.0
+              reqSubjectPass = (5.0 - currentSubjectContribution) / totalPendingSubjectFactor;
+            }
+
+            // Elegimos el requisito más exigente de los tres
+            let maxReq = Math.max(0, reqExamMin, reqBlockMin, reqSubjectPass);
+            let dominantReason = '';
+
+            if (maxReq <= 0) {
+              maxReq = 0;
+              dominantReason = 'Ya tienes el aprobado asegurado';
+            } else if (reqExamMin >= reqBlockMin && reqExamMin >= reqSubjectPass && reqExamMin > 0) {
+              dominantReason = `Mínimo del examen (${fmt(reqExamMin, 1)})`;
+            } else if (reqBlockMin >= reqExamMin && reqBlockMin >= reqSubjectPass && reqBlockMin > 0) {
+              dominantReason = `Mínimo del bloque (${fmt(br.block.minGrade, 1)})`;
+            } else {
+              dominantReason = 'Para llegar al 5,0 final';
+            }
+
+            pendingRequirements[exam.id] = {
+              needed: maxReq,
+              reason: dominantReason,
+              impossible: maxReq > 10.0001,
+              reqExamMin,
+              reqBlockMin: Math.max(0, reqBlockMin),
+              reqSubjectPass: Math.max(0, reqSubjectPass)
+            };
+          }
+        });
+      });
+
+      // Determinar estado global de la asignatura
+      const hasMinFailure = failedMinimumReasons.length > 0;
+      let status = 'pending'; // 'passed', 'failed_min', 'failed_grade', 'pending'
+      if (!hasAnyGrade) {
+        status = 'pending';
+      } else if (hasMinFailure) {
+        status = 'failed_min';
+      } else if (!hasPendingExams) {
+        status = accumulatedSubjectGrade >= 4.999 ? 'passed' : 'failed_grade';
+      } else {
+        // Tiene notas y pendientes, sin mínimos rotos por ahora
+        status = accumulatedSubjectGrade >= 4.999 ? 'passed_so_far' : 'in_progress';
+      }
+
+      return {
+        blockResults,
+        totalBlockWeight,
+        accumulatedSubjectGrade,
+        provisionalAvg,
+        hasAnyGrade,
+        hasPendingExams,
+        hasMinFailure,
+        failedMinimumReasons,
+        pendingRequirements,
+        status
+      };
+    }
+
+    /**
+     * Calcula la media ponderada total del expediente según los ECTS
+     */
+    function evaluateTranscript() {
+      let totalEcts = 0;
+      let evaluatedEcts = 0;
+      let weightedEctsGradeSum = 0;
+      let passedSubjectsCount = 0;
+
+      state.subjects.forEach(subj => {
+        const ects = Number(subj.ects) || 0;
+        totalEcts += ects;
+        const ev = evaluateSubject(subj);
+
+        if (ev.hasAnyGrade) {
+          // Para la media del expediente usamos la nota final acumulada si no hay pendientes,
+          // o la nota provisional evaluada si aún está en curso
+          const gradeForAvg = ev.hasPendingExams ? ev.provisionalAvg : ev.accumulatedSubjectGrade;
+          if (gradeForAvg !== null) {
+            evaluatedEcts += ects;
+            weightedEctsGradeSum += gradeForAvg * ects;
+          }
+        }
+        if (ev.status === 'passed' || ev.status === 'passed_so_far') {
+          passedSubjectsCount++;
+        }
+      });
+
+      const weightedAverage = evaluatedEcts > 0 ? (weightedEctsGradeSum / evaluatedEcts) : null;
+
+      return {
+        totalEcts,
+        evaluatedEcts,
+        weightedAverage,
+        passedSubjectsCount,
+        totalSubjects: state.subjects.length
+      };
+    }
+
+    // =========================================================================
+    // 3. RENDERIZADO DE VISTAS (EXPEDIENTE Y DETALLE DE ASIGNATURA)
+    // =========================================================================
+
+    function render() {
+      const headerLeft = document.getElementById('header-left');
+      const navTitle = document.getElementById('nav-title');
+      const container = document.getElementById('app-container');
+
+      if (state.activeSubjectId === null) {
+        // VISTA 1: EXPEDIENTE GENERAL
+        headerLeft.innerHTML = `<span class="text-xs font-semibold text-[#007AFF] bg-[#007AFF]/10 px-2.5 py-1 rounded-full">Sobre 10</span>`;
+        navTitle.textContent = 'Expediente';
+        renderDashboardView(container);
+      } else {
+        // VISTA 2: DETALLE DE ASIGNATURA
+        const subject = state.subjects.find(s => s.id === state.activeSubjectId);
+        if (!subject) {
+          state.activeSubjectId = null;
+          render();
+          return;
+        }
+        headerLeft.innerHTML = `
+          <button onclick="goBackToDashboard()" class="flex items-center text-[#007AFF] font-medium text-[17px] active:opacity-50 transition -ml-1">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+            </svg>
+            <span>Atrás</span>
+          </button>
+        `;
+        navTitle.textContent = subject.name;
+        renderSubjectDetailView(container, subject);
+      }
+    }
+
+    // --- VISTA 1: EXPEDIENTE ---
+    function renderDashboardView(container) {
+      const stats = evaluateTranscript();
+
+      let html = `
+        <!-- Título grande estilo iOS -->
+        <div class="pt-1">
+          <h1 class="text-[32px] font-bold tracking-tight text-black leading-tight">Mi Expediente</h1>
+          <p class="text-[14px] text-[#8E8E93] mt-0.5">Media ponderada oficial según créditos ECTS</p>
+        </div>
+
+        <!-- Tarjeta Resumen del Expediente -->
+        <div class="bg-white rounded-[22px] p-5 shadow-ios border border-black/[0.03] relative overflow-hidden">
+          <div class="flex items-center justify-between">
+            <div>
+              <span class="text-[12px] font-semibold uppercase tracking-wider text-[#8E8E93]">Media Ponderada ECTS</span>
+              <div class="flex items-baseline gap-2 mt-1">
+                <span class="text-[42px] font-extrabold tracking-tight ${stats.weightedAverage !== null ? (stats.weightedAverage >= 5 ? 'text-black' : 'text-[#FF3B30]') : 'text-black'}">
+                  ${stats.weightedAverage !== null ? fmt(stats.weightedAverage, 2) : '—'}
+                </span>
+                <span class="text-[17px] font-medium text-[#8E8E93]">/ 10</span>
+              </div>
+            </div>
+            <div class="w-14 h-14 rounded-2xl bg-[#007AFF]/10 flex items-center justify-center text-[#007AFF]">
+              <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l9-5-9-5-9 5 9 5z" />
+                <path stroke-linecap="round" stroke-linejoin="round" d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z" />
+              </svg>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 mt-4 pt-4 border-t border-[#E5E5EA]/70 text-center">
+            <div>
+              <div class="text-[18px] font-bold text-black">${stats.totalEcts}</div>
+              <div class="text-[11px] font-medium text-[#8E8E93]">ECTS Totales</div>
+            </div>
+            <div class="border-x border-[#E5E5EA]/70">
+              <div class="text-[18px] font-bold text-[#007AFF]">${stats.evaluatedEcts}</div>
+              <div class="text-[11px] font-medium text-[#8E8E93]">ECTS Evaluados</div>
+            </div>
+            <div>
+              <div class="text-[18px] font-bold text-[#34C759]">${stats.passedSubjectsCount}/${stats.totalSubjects}</div>
+              <div class="text-[11px] font-medium text-[#8E8E93]">Aprobadas</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Cabecera sección Asignaturas -->
+        <div class="flex items-center justify-between pt-2">
+          <h2 class="text-[20px] font-bold tracking-tight text-black">Asignaturas</h2>
+          <button onclick="openSubjectModal()" class="flex items-center gap-1.5 bg-[#007AFF] text-white text-[14px] font-semibold px-3.5 py-2 rounded-full shadow-sm active:scale-95 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Nueva</span>
+          </button>
+        </div>
+      `;
+
+      if (state.subjects.length === 0) {
+        html += `
+          <div class="bg-white rounded-[20px] p-8 text-center shadow-ios border border-black/[0.03]">
+            <div class="w-12 h-12 rounded-full bg-[#F2F2F7] text-[#8E8E93] flex items-center justify-center mx-auto mb-3">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z" />
+              </svg>
+            </div>
+            <h3 class="text-[17px] font-semibold text-black">Sin asignaturas</h3>
+            <p class="text-[14px] text-[#8E8E93] mt-1 mb-4">Crea tu primera carpeta de asignatura indicando sus créditos ECTS.</p>
+            <button onclick="openSubjectModal()" class="bg-[#007AFF] text-white text-[15px] font-semibold px-5 py-2.5 rounded-full active:scale-95 transition">
+              Añadir asignatura
+            </button>
+          </div>
+        `;
+      } else {
+        html += `<div class="space-y-3">`;
+        state.subjects.forEach(subj => {
+          const ev = evaluateSubject(subj);
+
+          // Determinar color e insignia de la nota
+          let badgeBg = 'bg-[#F2F2F7] text-[#8E8E93]';
+          let gradeDisplay = 'Pendiente';
+          let subLabel = `${subj.blocks.length} bloque${subj.blocks.length !== 1 ? 's' : ''}`;
+
+          if (ev.hasAnyGrade) {
+            const displayVal = ev.hasPendingExams ? ev.accumulatedSubjectGrade : ev.accumulatedSubjectGrade;
+            gradeDisplay = fmt(displayVal, 2);
+
+            if (ev.hasMinFailure) {
+              badgeBg = 'bg-[#FF3B30]/12 text-[#FF3B30]';
+              subLabel = 'Suspensa por nota mínima';
+            } else if (!ev.hasPendingExams) {
+              if (displayVal >= 5) {
+                badgeBg = 'bg-[#34C759]/15 text-[#248A3D]';
+                subLabel = 'Aprobada';
+              } else {
+                badgeBg = 'bg-[#FF3B30]/12 text-[#FF3B30]';
+                subLabel = 'Suspensa (< 5,0)';
+              }
+            } else {
+              badgeBg = 'bg-[#007AFF]/12 text-[#007AFF]';
+              subLabel = `Acumulado (${fmt(ev.provisionalAvg, 2)} media actual)`;
+            }
+          }
+
+          html += `
+            <div onclick="openSubjectDetail('${subj.id}')" class="bg-white rounded-[20px] p-4 shadow-ios border border-black/[0.03] active:scale-[0.985] transition cursor-pointer">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-3.5 min-w-0 flex-1">
+                  <div class="w-11 h-11 rounded-[14px] ${ev.hasMinFailure ? 'bg-[#FF3B30]/10 text-[#FF3B30]' : 'bg-[#007AFF]/10 text-[#007AFF]'} flex items-center justify-center shrink-0">
+                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M19.5 21a3 3 0 003-3v-4.5a3 3 0 00-3-3h-15a3 3 0 00-3 3V18a3 3 0 003 3h15zM1.5 10.146V6a3 3 0 013-3h5.379a2.25 2.25 0 011.59.659l2.122 2.121c.14.141.331.22.53.22H19.5a3 3 0 013 3v1.146A4.483 4.483 0 0019.5 9h-15a4.483 4.483 0 00-3 1.146z" />
+                    </svg>
+                  </div>
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-2">
+                      <h3 class="text-[17px] font-semibold text-black truncate">${escapeHtml(subj.name)}</h3>
+                      <span class="text-[11px] font-semibold text-[#8E8E93] bg-[#F2F2F7] px-2 py-0.5 rounded-md shrink-0">${subj.ects} ECTS</span>
+                    </div>
+                    <p class="text-[13px] ${ev.hasMinFailure ? 'text-[#FF3B30] font-medium' : 'text-[#8E8E93]'} truncate mt-0.5">
+                      ${subLabel}
+                    </p>
+                  </div>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                  <div class="px-3 py-1.5 rounded-xl font-bold text-[16px] ${badgeBg}">
+                    ${gradeDisplay}
+                  </div>
+                  <svg class="w-4 h-4 text-[#C6C6C8]" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+                  </svg>
+                </div>
+              </div>
+
+              ${ev.hasMinFailure ? `
+                <div class="mt-3 pt-2.5 border-t border-[#FF3B30]/15 flex items-center gap-1.5 text-[12px] font-medium text-[#FF3B30]">
+                  <svg class="w-4 h-4 shrink-0" fill="currentColor" viewBox="0 0 20 20">
+                    <path fill-rule="evenodd" d="M8.257 3.099c.765-1.36 2.722-1.36 3.486 0l5.58 9.92c.75 1.334-.213 2.98-1.742 2.98H4.42c-1.53 0-2.493-1.646-1.743-2.98l5.58-9.92zM11 13a1 1 0 11-2 0 1 1 0 012 0zm-1-8a1 1 0 00-1 1v3a1 1 0 002 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+                  </svg>
+                  <span class="truncate">${escapeHtml(ev.failedMinimumReasons[0])}</span>
+                </div>
+              ` : ''}
+            </div>
+          `;
+        });
+        html += `</div>`;
+      }
+
+      container.innerHTML = html;
+    }
+
+    // --- VISTA 2: DETALLE DE ASIGNATURA ---
+    function renderSubjectDetailView(container, subject) {
+      const ev = evaluateSubject(subject);
+
+      // Color principal de la tarjeta de nota final
+      let statusBanner = '';
+      let finalScoreColor = 'text-black';
+
+      if (ev.hasMinFailure) {
+        finalScoreColor = 'text-[#FF3B30]';
+        statusBanner = `
+          <div class="mt-3 bg-[#FF3B30]/10 border border-[#FF3B30]/20 rounded-2xl p-3.5 text-[#FF3B30]">
+            <div class="flex items-start gap-2.5">
+              <svg class="w-5 h-5 shrink-0 mt-0.5" fill="currentColor" viewBox="0 0 20 20">
+                <path fill-rule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7 4a1 1 0 11-2 0 1 1 0 012 0zm-1-9a1 1 0 00-1 1v4a1 1 0 102 0V6a1 1 0 00-1-1z" clip-rule="evenodd" />
+              </svg>
+              <div class="text-[13px] leading-snug">
+                <div class="font-bold">Asignatura suspensa por nota mínima</div>
+                <ul class="mt-1 space-y-0.5 list-disc list-inside opacity-90">
+                  ${ev.failedMinimumReasons.map(r => `<li>${escapeHtml(r)}</li>`).join('')}
+                </ul>
+                ${ev.accumulatedSubjectGrade >= 5 ? `<div class="mt-1.5 text-[12px] font-semibold">Nota matemática: ${fmt(ev.accumulatedSubjectGrade, 2)} (no hace media por mínimo obligatorio)</div>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      } else if (!ev.hasPendingExams && ev.hasAnyGrade) {
+        if (ev.accumulatedSubjectGrade >= 5) {
+          finalScoreColor = 'text-[#34C759]';
+          statusBanner = `
+            <div class="mt-3 bg-[#34C759]/12 rounded-xl px-3.5 py-2 text-[13px] font-semibold text-[#248A3D] flex items-center gap-2">
+              <span>✓</span>
+              <span>Asignatura aprobada cumpliendo todos los mínimos</span>
+            </div>
+          `;
+        } else {
+          finalScoreColor = 'text-[#FF3B30]';
+          statusBanner = `
+            <div class="mt-3 bg-[#FF3B30]/10 rounded-xl px-3.5 py-2 text-[13px] font-semibold text-[#FF3B30] flex items-center gap-2">
+              <span>✕</span>
+              <span>Nota final inferior a 5,0</span>
+            </div>
+          `;
+        }
+      }
+
+      // Alerta si la suma de porcentajes de los bloques no es 100%
+      const weightWarning = (subject.blocks.length > 0 && Math.abs(ev.totalBlockWeight - 100) > 0.01) ? `
+        <div class="bg-[#FF9500]/12 border border-[#FF9500]/25 rounded-2xl px-4 py-2.5 text-[13px] text-[#B25E00] flex items-center justify-between">
+          <span>Los bloques suman <strong>${fmt(ev.totalBlockWeight, 0)}%</strong> (deberían sumar 100%)</span>
+        </div>
+      ` : '';
+
+      let html = `
+        <!-- Tarjeta Resumen de la Asignatura -->
+        <div class="bg-white rounded-[22px] p-5 shadow-ios border border-black/[0.03]">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-2">
+                <span class="text-[12px] font-semibold uppercase tracking-wider text-[#007AFF] bg-[#007AFF]/10 px-2.5 py-0.5 rounded-full">${subject.ects} ECTS</span>
+                <button onclick="openSubjectModal('${subject.id}')" class="text-[12px] font-medium text-[#8E8E93] underline active:text-black">Editar</button>
+              </div>
+              <h1 class="text-[24px] font-bold tracking-tight text-black mt-1.5 leading-tight">${escapeHtml(subject.name)}</h1>
+            </div>
+            <button onclick="confirmDeleteSubject('${subject.id}')" title="Eliminar asignatura" class="p-2 text-[#8E8E93] hover:text-[#FF3B30] rounded-full active:bg-black/5 transition">
+              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+              </svg>
+            </button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3 mt-4 pt-4 border-t border-[#E5E5EA]/70">
+            <div>
+              <span class="text-[12px] font-medium text-[#8E8E93] block">Nota Final Ponderada</span>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span class="text-[32px] font-extrabold tracking-tight ${finalScoreColor}">
+                  ${ev.hasAnyGrade ? fmt(ev.accumulatedSubjectGrade, 2) : '—'}
+                </span>
+                <span class="text-[14px] text-[#8E8E93]">/ 10</span>
+              </div>
+              <span class="text-[11px] text-[#8E8E93]">${ev.hasPendingExams ? 'Acumulado actual' : 'Nota definitiva'}</span>
+            </div>
+            <div class="border-l border-[#E5E5EA]/70 pl-3">
+              <span class="text-[12px] font-medium text-[#8E8E93] block">Media Evaluada</span>
+              <div class="flex items-baseline gap-1 mt-0.5">
+                <span class="text-[32px] font-extrabold tracking-tight text-[#007AFF]">
+                  ${ev.provisionalAvg !== null ? fmt(ev.provisionalAvg, 2) : '—'}
+                </span>
+                <span class="text-[14px] text-[#8E8E93]">/ 10</span>
+              </div>
+              <span class="text-[11px] text-[#8E8E93]">Sobre pruebas con nota</span>
+            </div>
+          </div>
+
+          ${statusBanner}
+        </div>
+
+        ${weightWarning}
+
+        <!-- Cabecera Bloques Evaluables -->
+        <div class="flex items-center justify-between pt-1">
+          <h2 class="text-[19px] font-bold tracking-tight text-black">Bloques Evaluables</h2>
+          <button onclick="openBlockModal('${subject.id}')" class="flex items-center gap-1.5 bg-[#007AFF] text-white text-[14px] font-semibold px-3.5 py-2 rounded-full shadow-sm active:scale-95 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+            </svg>
+            <span>Bloque</span>
+          </button>
+        </div>
+      `;
+
+      if (subject.blocks.length === 0) {
+        html += `
+          <div class="bg-white rounded-[20px] p-7 text-center shadow-ios border border-black/[0.03]">
+            <p class="text-[15px] font-semibold text-black">No hay bloques creados</p>
+            <p class="text-[13px] text-[#8E8E93] mt-1 mb-4">Añade bloques como Teoría (60%) o Prácticas (40%) con sus notas mínimas.</p>
+            <button onclick="openBlockModal('${subject.id}')" class="bg-[#007AFF] text-white text-[14px] font-semibold px-4 py-2 rounded-full active:scale-95 transition">
+              Crear primer bloque
+            </button>
+          </div>
+        `;
+      } else {
+        html += `<div class="space-y-4">`;
+
+        ev.blockResults.forEach(br => {
+          const block = br.block;
+          const blockAvgText = br.currentBlockAvg !== null ? fmt(br.currentBlockAvg, 2) : '—';
+          const blockAvgColor = br.blockMinFailed
+            ? 'text-[#FF3B30]'
+            : (br.currentBlockAvg !== null && br.block.minGrade && br.currentBlockAvg < br.block.minGrade ? 'text-[#FF9500]' : 'text-black');
+
+          html += `
+            <div class="bg-white rounded-[22px] shadow-ios border ${br.blockMinFailed ? 'border-[#FF3B30]/40' : 'border-black/[0.03]'} overflow-hidden">
+              <!-- Cabecera del Bloque -->
+              <div class="p-4 bg-[#FAFAFC] border-b border-[#E5E5EA]/70">
+                <div class="flex items-start justify-between gap-2">
+                  <div>
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <h3 class="text-[17px] font-bold text-black">${escapeHtml(block.name)}</h3>
+                      <span class="text-[12px] font-bold text-[#007AFF] bg-[#007AFF]/10 px-2 py-0.5 rounded-md">${fmt(block.weight, 0)}%</span>
+                      ${block.minGrade !== null && block.minGrade !== undefined ? `
+                        <span class="text-[11px] font-semibold ${br.blockMinFailed ? 'bg-[#FF3B30] text-white' : 'bg-[#E5E5EA] text-[#3A3A3C]'} px-2 py-0.5 rounded-md">
+                          Mín. ${fmt(block.minGrade, 1)}
+                        </span>
+                      ` : ''}
+                    </div>
+                    <div class="text-[12px] text-[#8E8E93] mt-1 flex items-center gap-3">
+                      <span>Media bloque: <strong class="${blockAvgColor} text-[13px]">${blockAvgText}</strong></span>
+                      <span>·</span>
+                      <span>${block.equalWeights ? 'Reparto equitativo' : 'Pesos personalizados'}</span>
+                    </div>
+                  </div>
+
+                  <div class="flex items-center gap-1">
+                    <button onclick="openBlockModal('${subject.id}', '${block.id}')" class="p-1.5 text-[#007AFF] rounded-lg active:bg-black/5" title="Editar bloque">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
+                      </svg>
+                    </button>
+                    <button onclick="deleteBlock('${subject.id}', '${block.id}')" class="p-1.5 text-[#8E8E93] hover:text-[#FF3B30] rounded-lg active:bg-black/5" title="Eliminar bloque">
+                      <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                    </button>
+                  </div>
+                </div>
+
+                ${br.blockFailedMinReasons.length > 0 ? `
+                  <div class="mt-2.5 text-[12px] font-semibold text-[#FF3B30] bg-[#FF3B30]/10 px-3 py-1.5 rounded-xl">
+                    ⚠️ ${escapeHtml(br.blockFailedMinReasons[0])}
+                  </div>
+                ` : ''}
+              </div>
+
+              <!-- Lista de Exámenes / Entregas del Bloque -->
+              <div class="divide-y divide-[#E5E5EA]/60">
+                ${block.exams.length === 0 ? `
+                  <div class="p-4 text-center text-[13px] text-[#8E8E93]">
+                    Sin pruebas en este bloque.
+                  </div>
+                ` : block.exams.map((exam, idx) => {
+                  const eWeight = br.examWeights[idx];
+                  const isGraded = exam.grade !== null && exam.grade !== undefined && !isNaN(exam.grade);
+                  const examFailedMin = isGraded && exam.minGrade !== null && exam.minGrade !== undefined && exam.grade < exam.minGrade;
+                  const req = !isGraded ? ev.pendingRequirements[exam.id] : null;
+
+                  return `
+                    <div class="p-4 flex items-center justify-between gap-3 active:bg-[#F2F2F7]/60 transition">
+                      <div class="min-w-0 flex-1 cursor-pointer" onclick="openExamModal('${subject.id}', '${block.id}', '${exam.id}')">
+                        <div class="flex items-center gap-2 flex-wrap">
+                          <span class="text-[15px] font-semibold text-black">${escapeHtml(exam.name)}</span>
+                          <span class="text-[11px] font-medium text-[#8E8E93] bg-[#F2F2F7] px-1.5 py-0.5 rounded">${fmt(eWeight, 0)}%</span>
+                          ${exam.minGrade !== null && exam.minGrade !== undefined ? `
+                            <span class="text-[11px] font-medium ${examFailedMin ? 'text-[#FF3B30] bg-[#FF3B30]/12 font-bold' : 'text-[#8E8E93] bg-[#F2F2F7]'} px-1.5 py-0.5 rounded">
+                              Mín. ${fmt(exam.minGrade, 1)}
+                            </span>
+                          ` : ''}
+                        </div>
+
+                        ${isGraded ? (
+                          examFailedMin ? `
+                            <p class="text-[12px] font-semibold text-[#FF3B30] mt-1">
+                              ⚠️ No llega al mínimo exigido (${fmt(exam.minGrade, 1)})
+                            </p>
+                          ` : `
+                            <p class="text-[12px] text-[#8E8E93] mt-0.5">Toca para editar prueba o nota</p>
+                          `
+                        ) : (
+                          req ? `
+                            <div class="mt-1.5 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[12px] font-semibold ${req.impossible ? 'bg-[#FF3B30]/12 text-[#FF3B30]' : 'bg-[#007AFF]/10 text-[#007AFF]'}">
+                              <span>🎯</span>
+                              <span>
+                                ${req.impossible
+                                  ? `Necesitas ${fmt(req.needed, 2)} (Imposible > 10)`
+                                  : `Necesitas: ${fmt(req.needed, 2)}`}
+                              </span>
+                              <span class="font-normal opacity-80">· ${escapeHtml(req.reason)}</span>
+                            </div>
+                          ` : ''
+                        )}
+                      </div>
+
+                      <!-- Input rápido de nota estilo iOS -->
+                      <div class="flex items-center gap-2 shrink-0">
+                        <input
+                          type="text"
+                          inputmode="decimal"
+                          placeholder="Pend."
+                          value="${isGraded ? fmt(exam.grade, 2).replace(/,00$/, '') : ''}"
+                          onchange="quickUpdateGrade('${subject.id}', '${block.id}', '${exam.id}', this.value)"
+                          aria-label="Nota de ${escapeHtml(exam.name)}"
+                          class="w-[68px] h-[40px] text-center font-bold text-[16px] rounded-xl border transition focus:outline-none focus:ring-2 focus:ring-[#007AFF] ${
+                            isGraded
+                              ? (examFailedMin || exam.grade < 5 ? 'bg-[#FF3B30]/10 border-[#FF3B30]/30 text-[#FF3B30]' : 'bg-[#34C759]/12 border-[#34C759]/30 text-[#248A3D]')
+                              : 'bg-[#F2F2F7] border-transparent text-black placeholder:text-[#8E8E93] placeholder:font-normal placeholder:text-[13px]'
+                          }"
+                        />
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+
+              <!-- Botón Añadir Examen al Bloque -->
+              <button onclick="openExamModal('${subject.id}', '${block.id}')" class="w-full py-3 px-4 bg-[#FAFAFC] hover:bg-[#F2F2F7] border-t border-[#E5E5EA]/70 text-[#007AFF] text-[14px] font-semibold flex items-center justify-center gap-1.5 active:bg-[#E5E5EA] transition">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                <span>Añadir examen o entrega</span>
+              </button>
+            </div>
+          `;
+        });
+
+        html += `</div>`;
+      }
+
+      container.innerHTML = html;
+    }
+
+    // =========================================================================
+    // 4. ACCIONES Y NAVEGACIÓN
+    // =========================================================================
+
+    function openSubjectDetail(subjectId) {
+      state.activeSubjectId = subjectId;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    }
+
+    function goBackToDashboard() {
+      state.activeSubjectId = null;
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      render();
+    }
+
+    function quickUpdateGrade(subjectId, blockId, examId, rawValue) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      const block = subject.blocks.find(b => b.id === blockId);
+      if (!block) return;
+      const exam = block.exams.find(e => e.id === examId);
+      if (!exam) return;
+
+      const parsed = parseDecimal(rawValue);
+      if (parsed === null) {
+        exam.grade = null;
+      } else {
+        // Limitar entre 0 y 10
+        exam.grade = Math.max(0, Math.min(10, parsed));
+      }
+      saveState();
+      render();
+    }
+
+    function deleteBlock(subjectId, blockId) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      subject.blocks = subject.blocks.filter(b => b.id !== blockId);
+      saveState();
+      render();
+      showToast('Bloque eliminado', '🗑️');
+    }
+
+    function confirmDeleteSubject(subjectId) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      openModal(`
+        <div class="p-6 text-center">
+          <div class="w-12 h-12 rounded-full bg-[#FF3B30]/12 text-[#FF3B30] flex items-center justify-center mx-auto mb-3">
+            <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </div>
+          <h3 class="text-[19px] font-bold text-black">¿Eliminar "${escapeHtml(subject.name)}"?</h3>
+          <p class="text-[14px] text-[#8E8E93] mt-1.5">Se borrarán todos sus bloques y calificaciones de este dispositivo.</p>
+          <div class="grid grid-cols-2 gap-3 mt-6">
+            <button onclick="closeModal()" class="py-3 rounded-2xl bg-[#F2F2F7] text-black font-semibold text-[16px] active:bg-[#E5E5EA]">Cancelar</button>
+            <button onclick="deleteSubject('${subject.id}')" class="py-3 rounded-2xl bg-[#FF3B30] text-white font-semibold text-[16px] active:opacity-80">Eliminar</button>
+          </div>
+        </div>
+      `);
+    }
+
+    function deleteSubject(subjectId) {
+      state.subjects = state.subjects.filter(s => s.id !== subjectId);
+      state.activeSubjectId = null;
+      saveState();
+      closeModal();
+      render();
+      showToast('Asignatura eliminada', '🗑️');
+    }
+
+    // =========================================================================
+    // 5. MODALES ESTILO iOS (ASIGNATURA, BLOQUE, EXAMEN, RESPALDO JSON)
+    // =========================================================================
+
+    function openModal(innerHtml) {
+      const backdrop = document.getElementById('modal-backdrop');
+      const content = document.getElementById('modal-content');
+      content.innerHTML = innerHtml;
+      backdrop.classList.remove('hidden');
+      backdrop.classList.add('flex');
+    }
+
+    function closeModal() {
+      const backdrop = document.getElementById('modal-backdrop');
+      backdrop.classList.add('hidden');
+      backdrop.classList.remove('flex');
+    }
+
+    function closeModalOnBackdrop(e) {
+      if (e.target.id === 'modal-backdrop') {
+        closeModal();
+      }
+    }
+
+    // --- Modal Crear/Editar Asignatura ---
+    function openSubjectModal(subjectId = null) {
+      const subject = subjectId ? state.subjects.find(s => s.id === subjectId) : null;
+      openModal(`
+        <div class="px-5 py-4 border-b border-[#E5E5EA] flex items-center justify-between">
+          <button onclick="closeModal()" class="text-[#007AFF] text-[16px] font-medium">Cancelar</button>
+          <span class="text-[17px] font-semibold text-black">${subject ? 'Editar Asignatura' : 'Nueva Asignatura'}</span>
+          <button onclick="saveSubjectForm('${subjectId || ''}')" class="text-[#007AFF] text-[16px] font-bold">Guardar</button>
+        </div>
+        <div class="p-5 space-y-4 overflow-y-auto">
+          <div>
+            <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Nombre de la asignatura</label>
+            <input id="inp-subj-name" type="text" placeholder="Ej. Estadística Aplicada" value="${subject ? escapeHtml(subject.name) : ''}"
+              class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+          </div>
+          <div>
+            <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Créditos ECTS</label>
+            <input id="inp-subj-ects" type="text" inputmode="decimal" placeholder="6" value="${subject ? subject.ects : '6'}"
+              class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+            <p class="text-[12px] text-[#8E8E93] mt-1.5">Se utilizarán para ponderar la media total del expediente.</p>
+          </div>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('inp-subj-name')?.focus(), 100);
+    }
+
+    function saveSubjectForm(subjectId) {
+      const name = document.getElementById('inp-subj-name').value.trim();
+      const ects = parseDecimal(document.getElementById('inp-subj-ects').value);
+
+      if (!name) {
+        showToast('Escribe el nombre de la asignatura', '⚠️');
+        return;
+      }
+      if (ects === null || ects <= 0) {
+        showToast('Introduce unos ECTS válidos', '⚠️');
+        return;
+      }
+
+      if (subjectId) {
+        const subject = state.subjects.find(s => s.id === subjectId);
+        if (subject) {
+          subject.name = name;
+          subject.ects = ects;
+        }
+        showToast('Asignatura actualizada');
+      } else {
+        const newSubj = {
+          id: generateId(),
+          name,
+          ects,
+          blocks: []
+        };
+        state.subjects.push(newSubj);
+        state.activeSubjectId = newSubj.id;
+        showToast('Asignatura creada');
+      }
+
+      saveState();
+      closeModal();
+      render();
+    }
+
+    // --- Modal Crear/Editar Bloque Evaluable ---
+    function openBlockModal(subjectId, blockId = null) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      const block = blockId ? subject.blocks.find(b => b.id === blockId) : null;
+
+      // Calcular porcentaje restante sugerido
+      const usedWeight = subject.blocks.reduce((acc, b) => acc + (b.id === blockId ? 0 : (Number(b.weight) || 0)), 0);
+      const suggestedWeight = Math.max(0, 100 - usedWeight);
+
+      openModal(`
+        <div class="px-5 py-4 border-b border-[#E5E5EA] flex items-center justify-between">
+          <button onclick="closeModal()" class="text-[#007AFF] text-[16px] font-medium">Cancelar</button>
+          <span class="text-[17px] font-semibold text-black">${block ? 'Editar Bloque' : 'Nuevo Bloque'}</span>
+          <button onclick="saveBlockForm('${subjectId}', '${blockId || ''}')" class="text-[#007AFF] text-[16px] font-bold">Guardar</button>
+        </div>
+        <div class="p-5 space-y-4 overflow-y-auto">
+          <div>
+            <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Nombre del bloque</label>
+            <input id="inp-block-name" type="text" placeholder="Ej. Teoría, Prácticas, Seminarios..." value="${block ? escapeHtml(block.name) : ''}"
+              class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Porcentaje (%)</label>
+              <input id="inp-block-weight" type="text" inputmode="decimal" placeholder="50" value="${block ? block.weight : suggestedWeight}"
+                class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+            </div>
+            <div>
+              <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Nota mínima (opc.)</label>
+              <input id="inp-block-min" type="text" inputmode="decimal" placeholder="Ej. 4 o 5" value="${block && block.minGrade !== null && block.minGrade !== undefined ? block.minGrade : ''}"
+                class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+            </div>
+          </div>
+
+          <div class="bg-[#F2F2F7] rounded-2xl p-4 flex items-center justify-between">
+            <div class="pr-3">
+              <div class="text-[15px] font-semibold text-black">Reparto equitativo automático</div>
+              <div class="text-[12px] text-[#8E8E93]">Todas las pruebas del bloque valen exactamente lo mismo.</div>
+            </div>
+            <label class="relative inline-flex items-center cursor-pointer shrink-0">
+              <input id="inp-block-equal" type="checkbox" class="sr-only peer" ${!block || block.equalWeights ? 'checked' : ''}>
+              <div class="w-12 h-7 bg-[#E5E5EA] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-6 after:w-6 after:shadow-sm after:transition-all peer-checked:bg-[#34C759]"></div>
+            </label>
+          </div>
+        </div>
+      `);
+      setTimeout(() => document.getElementById('inp-block-name')?.focus(), 100);
+    }
+
+    function saveBlockForm(subjectId, blockId) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+
+      const name = document.getElementById('inp-block-name').value.trim();
+      const weight = parseDecimal(document.getElementById('inp-block-weight').value);
+      const minGrade = parseDecimal(document.getElementById('inp-block-min').value);
+      const equalWeights = document.getElementById('inp-block-equal').checked;
+
+      if (!name) {
+        showToast('Escribe el nombre del bloque', '⚠️');
+        return;
+      }
+      if (weight === null || weight <= 0 || weight > 100) {
+        showToast('Porcentaje inválido (1 - 100%)', '⚠️');
+        return;
+      }
+
+      if (blockId) {
+        const block = subject.blocks.find(b => b.id === blockId);
+        if (block) {
+          block.name = name;
+          block.weight = weight;
+          block.minGrade = minGrade !== null ? Math.max(0, Math.min(10, minGrade)) : null;
+          block.equalWeights = equalWeights;
+        }
+        showToast('Bloque actualizado');
+      } else {
+        subject.blocks.push({
+          id: generateId(),
+          name,
+          weight,
+          minGrade: minGrade !== null ? Math.max(0, Math.min(10, minGrade)) : null,
+          equalWeights,
+          exams: []
+        });
+        showToast('Bloque creado');
+      }
+
+      saveState();
+      closeModal();
+      render();
+    }
+
+    // --- Modal Crear/Editar Examen o Entrega ---
+    function openExamModal(subjectId, blockId, examId = null) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      const block = subject.blocks.find(b => b.id === blockId);
+      if (!block) return;
+      const exam = examId ? block.exams.find(e => e.id === examId) : null;
+
+      openModal(`
+        <div class="px-5 py-4 border-b border-[#E5E5EA] flex items-center justify-between">
+          <button onclick="closeModal()" class="text-[#007AFF] text-[16px] font-medium">Cancelar</button>
+          <span class="text-[17px] font-semibold text-black">${exam ? 'Editar Prueba' : 'Nueva Prueba'}</span>
+          <button onclick="saveExamForm('${subjectId}', '${blockId}', '${examId || ''}')" class="text-[#007AFF] text-[16px] font-bold">Guardar</button>
+        </div>
+        <div class="p-5 space-y-4 overflow-y-auto">
+          <div>
+            <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Nombre del examen o entrega</label>
+            <input id="inp-exam-name" type="text" placeholder="Ej. Parcial 1, Entrega Lab 2..." value="${exam ? escapeHtml(exam.name) : ''}"
+              class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Nota obtenida (0-10)</label>
+              <input id="inp-exam-grade" type="text" inputmode="decimal" placeholder="Dejar vacía si pend." value="${exam && exam.grade !== null && exam.grade !== undefined ? exam.grade : ''}"
+                class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+            </div>
+            <div>
+              <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Nota mínima (opc.)</label>
+              <input id="inp-exam-min" type="text" inputmode="decimal" placeholder="Ej. 4,0" value="${exam && exam.minGrade !== null && exam.minGrade !== undefined ? exam.minGrade : ''}"
+                class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+            </div>
+          </div>
+
+          ${!block.equalWeights ? `
+            <div>
+              <label class="block text-[13px] font-semibold text-[#8E8E93] uppercase tracking-wider mb-1.5">Peso dentro del bloque (%)</label>
+              <input id="inp-exam-weight" type="text" inputmode="decimal" placeholder="50" value="${exam ? exam.weight : '50'}"
+                class="w-full bg-[#F2F2F7] rounded-2xl px-4 py-3 text-[16px] text-black focus:outline-none focus:ring-2 focus:ring-[#007AFF]" />
+            </div>
+          ` : `
+            <div class="bg-[#007AFF]/8 rounded-2xl px-4 py-3 text-[13px] text-[#007AFF]">
+              El peso de esta prueba se calcula automáticamente mediante reparto equitativo dentro de <strong>${escapeHtml(block.name)}</strong>.
+            </div>
+          `}
+
+          ${exam ? `
+            <div class="pt-2">
+              <button onclick="deleteExam('${subjectId}', '${blockId}', '${exam.id}')" class="w-full py-3 rounded-2xl bg-[#FF3B30]/10 text-[#FF3B30] font-semibold text-[15px] active:bg-[#FF3B30]/20 transition">
+                Eliminar esta prueba
+              </button>
+            </div>
+          ` : ''}
+        </div>
+      `);
+      setTimeout(() => document.getElementById('inp-exam-name')?.focus(), 100);
+    }
+
+    function saveExamForm(subjectId, blockId, examId) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      const block = subject.blocks.find(b => b.id === blockId);
+      if (!block) return;
+
+      const name = document.getElementById('inp-exam-name').value.trim();
+      const rawGrade = parseDecimal(document.getElementById('inp-exam-grade').value);
+      const rawMin = parseDecimal(document.getElementById('inp-exam-min').value);
+      const weightInput = document.getElementById('inp-exam-weight');
+      const weight = weightInput ? parseDecimal(weightInput.value) : 100;
+
+      if (!name) {
+        showToast('Escribe un nombre para la prueba', '⚠️');
+        return;
+      }
+      if (!block.equalWeights && (weight === null || weight <= 0)) {
+        showToast('Introduce un peso válido', '⚠️');
+        return;
+      }
+
+      const grade = rawGrade !== null ? Math.max(0, Math.min(10, rawGrade)) : null;
+      const minGrade = rawMin !== null ? Math.max(0, Math.min(10, rawMin)) : null;
+
+      if (examId) {
+        const exam = block.exams.find(e => e.id === examId);
+        if (exam) {
+          exam.name = name;
+          exam.grade = grade;
+          exam.minGrade = minGrade;
+          if (!block.equalWeights) exam.weight = weight;
+        }
+        showToast('Prueba actualizada');
+      } else {
+        block.exams.push({
+          id: generateId(),
+          name,
+          weight: block.equalWeights ? 100 : weight,
+          grade,
+          minGrade
+        });
+        showToast('Prueba añadida');
+      }
+
+      saveState();
+      closeModal();
+      render();
+    }
+
+    function deleteExam(subjectId, blockId, examId) {
+      const subject = state.subjects.find(s => s.id === subjectId);
+      if (!subject) return;
+      const block = subject.blocks.find(b => b.id === blockId);
+      if (!block) return;
+
+      block.exams = block.exams.filter(e => e.id !== examId);
+      saveState();
+      closeModal();
+      render();
+      showToast('Prueba eliminada', '🗑️');
+    }
+
+    // =========================================================================
+    // 6. COPIA DE SEGURIDAD JSON (EXPORTAR / IMPORTAR)
+    // =========================================================================
+
+    function openBackupModal() {
+      openModal(`
+        <div class="px-5 py-4 border-b border-[#E5E5EA] flex items-center justify-between">
+          <span class="w-12"></span>
+          <span class="text-[17px] font-semibold text-black">Copia de Seguridad</span>
+          <button onclick="closeModal()" class="text-[#007AFF] text-[16px] font-semibold">Listo</button>
+        </div>
+        <div class="p-5 space-y-4">
+          <p class="text-[14px] text-[#8E8E93] leading-relaxed">
+            Tus notas se guardan automáticamente en este navegador. Exporta un archivo <strong>.json</strong> si vas a cambiar de móvil o deseas guardar un respaldo.
+          </p>
+
+          <button onclick="exportJsonBackup()" class="w-full py-3.5 px-4 rounded-2xl bg-[#007AFF] text-white font-semibold text-[16px] flex items-center justify-center gap-2 shadow-sm active:scale-[0.98] transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+            </svg>
+            <span>Exportar copia (.json)</span>
+          </button>
+
+          <button onclick="triggerImportJson()" class="w-full py-3.5 px-4 rounded-2xl bg-[#F2F2F7] text-[#007AFF] font-semibold text-[16px] flex items-center justify-center gap-2 active:bg-[#E5E5EA] transition">
+            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+            </svg>
+            <span>Importar copia (.json)</span>
+          </button>
+        </div>
+      `);
+    }
+
+    function exportJsonBackup() {
+      try {
+        const payload = {
+          app: 'ExpedienteUni',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          subjects: state.subjects
+        };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        const dateStr = new Date().toISOString().slice(0, 10);
+        a.href = url;
+        a.download = `expediente_notas_${dateStr}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Copia JSON descargada', '📦');
+      } catch (e) {
+        showToast('No se pudo exportar', '⚠️');
+      }
+    }
+
+    function triggerImportJson() {
+      document.getElementById('json-file-input').click();
+    }
+
+    function handleImportFile(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function(e) {
+        try {
+          const parsed = JSON.parse(e.target.result);
+          if (parsed && Array.isArray(parsed.subjects)) {
+            state.subjects = parsed.subjects;
+            state.activeSubjectId = null;
+            saveState();
+            closeModal();
+            render();
+            showToast('Expediente restaurado con éxito', '✓');
+          } else {
+            showToast('Archivo JSON no válido', '⚠️');
+          }
+        } catch (err) {
+          showToast('Error al leer el archivo JSON', '⚠️');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file);
+    }
+
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#039;');
+    }
+
+    // Inicializar aplicación
+    loadState();
+    render();
+  </script>
+</body>
+</html>
